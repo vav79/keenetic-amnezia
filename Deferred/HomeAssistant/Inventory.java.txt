@@ -1,0 +1,157 @@
+package local.domset.monitor;
+import android.text.*;
+import android.view.*;
+import android.widget.*;
+import java.util.*;
+import org.json.*;
+import static local.domset.monitor.Home.*;
+import static local.domset.monitor.Engine.fields;
+
+final class Inventory {
+    final Home h;
+    final JSONObject site;
+    final int opened;
+    EditText origin,token;
+    LinearLayout states;
+    TextView status;
+    Inventory(Home h){
+        this.h=h;site=h.current();opened=h.epoch;
+    }
+    boolean ready(){return opened==h.epoch&&!h.busy&&h.sites!=null&&h.current()==site;}
+    void watch(EditText input,Runnable task){
+        input.addTextChangedListener(new TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int a,int b,int c){}
+            public void onTextChanged(CharSequence s,int a,int b,int c){}
+            public void afterTextChanged(Editable s){task.run();}
+        });
+    }
+    void show(){
+        if(!ready())return;
+        h.editor=true;h.reset();
+        h.button(h.root,"К роутеру",false,()->{if(!h.busy)h.render();});
+        h.text(h.root,"Устройства · "+h.name(site),22,INK);
+
+        h.text(h.root,"Инвентарь",20,INK);
+        h.text(h.root,"Подписи хранятся на телефоне по уникальному MAC в пределах объекта. При смене частного MAC создайте новую привязку.",14,MUTED);
+        EditText search=h.input(h.root,"Имя, MAC, комната, тип или производитель","",64,false);
+        Map<String,JSONObject> live=new HashMap<>();
+        Set<String> seen=new HashSet<>();
+        JSONArray clients=h.success(h.data())?array(h.data(),"Clients"):new JSONArray();
+        for(int i=0;i<clients.length();i++){
+            JSONObject row=clients.optJSONObject(i);
+            String key=row.optString("Mac");
+            if(!key.matches("[0-9a-f][02468ace](:[0-9a-f]{2}){5}")||key.equals("00:00:00:00:00:00"))continue;
+            if(!seen.add(key))live.remove(key);else live.put(key,row);
+        }
+        JSONObject tags=site.optJSONObject("Inventory");
+        if(tags==null)tags=new JSONObject();
+        Set<String> keys=new TreeSet<>(live.keySet());
+        Iterator<String> stored=tags.keys();
+        while(stored.hasNext())keys.add(stored.next());
+        Map<String,List<String>> rooms=new TreeMap<>();
+        for(String key:keys){
+            JSONObject t=tags.optJSONObject(key);
+            String room=t==null?"":t.optString("Room");
+            rooms.computeIfAbsent(room.isEmpty()?"Без комнаты":room,k->new ArrayList<>()).add(key);
+        }
+        if(keys.isEmpty())h.text(h.root,"Нет устройств с уникальным MAC.",14,MUTED);
+        List<Runnable> filters=new ArrayList<>();
+        for(String room:rooms.keySet()){
+            TextView title=h.text(h.root,room,18,TEAL);
+            Map<View,String> items=new LinkedHashMap<>();
+            for(String key:rooms.get(room)){
+                JSONObject c=live.get(key),t=tags.optJSONObject(key);
+                JSONObject tag=t==null?new JSONObject():t;
+                String alias=tag.optString("Alias"),kind=tag.optString("Kind"),vendor=tag.optString("Vendor");
+                if(c!=null){
+                    if(alias.isEmpty())alias=h.name(c);
+                    if(kind.isEmpty())kind=c.optString("Kind");
+                    if(vendor.isEmpty())vendor=c.optString("Vendor");
+                }
+                LinearLayout box=h.card();
+                h.text(box,(alias.isEmpty()?key:alias)+" · "+(kind.isEmpty()?"Тип неизвестен":kind)+
+                    " · "+(vendor.isEmpty()?"Производитель неизвестен":vendor),16,INK);
+                h.text(box,key+" · "+(c==null?"Нет свежего ответа":c.optBoolean("Active")?"В сети":"Вне сети"),14,MUTED);
+                LinearLayout form=h.group(null,false);
+                h.disclosure(box,"Изменить подписи",form,false);
+                EditText name=h.input(form,"Имя",tag.optString("Alias"),64,false);
+                EditText area=h.input(form,"Комната",tag.optString("Room"),64,false);
+                EditText type=h.input(form,"Тип",tag.optString("Kind"),64,false);
+                EditText make=h.input(form,"Производитель",tag.optString("Vendor"),64,false);
+                h.text(form,"Для сброса очистите все поля и сохраните.",13,MUTED);
+                h.button(form,"Сохранить на телефоне",true,()->{
+                    if(!ready())return;
+                    try{
+                        JSONArray next=new JSONArray(h.sites.toString());JSONObject value=next.getJSONObject(h.index);
+                        JSONObject entries=value.optJSONObject("Inventory");
+                        if(entries==null)entries=new JSONObject();
+                        String n=name.getText().toString().trim(),r=area.getText().toString().trim();
+                        String z=type.getText().toString().trim(),v=make.getText().toString().trim();
+                        if((n+r+z+v).isEmpty())entries.remove(key);
+                        else entries.put(key,fields("Alias",n,"Room",r,"Kind",z,"Vendor",v));
+                        value.put("Inventory",entries);h.saveSites(next);h.sites=next;
+                        new Inventory(h).show();
+                    }catch(Exception e){h.note("Подписи не сохранены.");}
+                });
+                items.put(box,(room+" "+key+" "+alias+" "+vendor+" "+kind+" "+(c==null?"":h.name(c))).toLowerCase(Locale.ROOT));
+            }
+            filters.add(()->{
+                boolean any=false;
+                for(Map.Entry<View,String> pair:items.entrySet()){
+                    boolean match=pair.getValue().contains(search.getText().toString().toLowerCase(Locale.ROOT));
+                    pair.getKey().setVisibility(match?View.VISIBLE:View.GONE);any|=match;
+                }
+                title.setVisibility(any?View.VISIBLE:View.GONE);
+            });
+        }
+        watch(search,()->{for(Runnable filter:filters)filter.run();});
+    }
+    void clear(){
+        status.setText("");states.removeAllViews();
+    }
+    void home(){
+        if(!ready())return;
+        h.reset();h.editor=true;
+        h.button(h.root,"К инвентарю",false,()->{if(ready()){token.setText("");show();}});
+        h.text(h.root,"Home Assistant · "+h.name(site),21,INK);
+        h.text(h.root,"Используйте отдельный доступный HTTPS-адрес. Токен Home Assistant действует в этом окне и не сохраняется. VPN управления ведёт только к роутеру.",14,MUTED);
+        origin=h.input(h.root,"HTTPS-адрес с портом при необходимости","",512,false);
+        token=h.input(h.root,"Токен Home Assistant","",4096,true);
+        h.button(h.root,"Прочитать состояния",true,()->request(null));
+        h.button(h.root,"Завершить сеанс",false,()->{if(ready()){token.setText("");origin.setText("");clear();}});
+        status=h.text(h.root,"",15,INK);states=h.group(h.root,false);
+        watch(token,this::clear);watch(origin,()->{token.setText("");clear();});
+        token.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){
+            public void onViewAttachedToWindow(View v){}
+            public void onViewDetachedFromWindow(View v){((EditText)v).setText("");}
+        });
+    }
+    void request(JSONObject item){
+        if(!ready()||!token.isAttachedToWindow())return;
+        String url=origin.getText().toString().trim();
+        if(url.isEmpty()||token.length()==0){h.note("Укажите адрес и отдельный токен.");return;}
+        boolean on=item!=null&&item.optString("Value").equals("off");
+        String prompt=item==null?"Отправить токен Home Assistant на указанный адрес для чтения состояний?":
+            (on?"Включить ":"Выключить ")+item.optString("Name")+" ("+item.optString("ID")+")?\nПроверьте назначение нагрузки.";
+        h.confirm(h.name(site)+"\n"+url+"\n"+prompt,()->{
+            if(!ready()||!token.isAttachedToWindow()||!url.equals(origin.getText().toString().trim()))return;
+            JSONObject input=fields("Site",h.host(site),"Origin",url,"Secret",token.getText().toString(),
+                "ID",item==null?"":item.optString("ID"),"At",item==null?0:item.optLong("At"),
+                "Proof",item==null?"":item.optString("Proof"),"Desired",item==null?"":on?"on":"off");
+            origin.setEnabled(false);token.setEnabled(false);clear();status.setText("Ожидание ответа…");
+            h.call(null,item==null?"homeRead":"homeSwitch",fields("Confirm",item!=null,"Home",input),reply->{
+                input.remove("Secret");origin.setEnabled(true);token.setEnabled(true);
+                if(!ready()||!token.isAttachedToWindow())return;
+                status.setText(reply.optString(h.success(reply)?"Message":"Error"));
+                JSONArray entries=array(reply,"Home");
+                for(int i=0;i<entries.length();i++){
+                    JSONObject t=entries.optJSONObject(i);String val=t.optString("Value");
+                    h.text(states,t.optString("Name")+" · "+(val.equals("on")?"Включено":val.equals("off")?"Выключено":"Недоступно"),16,INK);
+                    h.text(states,t.optString("ID"),14,MUTED);
+                    if(!t.optString("Proof").isEmpty())
+                        h.button(states,val.equals("on")?"Выключить…":"Включить…",false,()->request(t));
+                }
+            });
+        });
+    }
+}

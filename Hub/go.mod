@@ -1,0 +1,19 @@
+module local.domset/hub
+
+go 1.26.12
+
+require github.com/amnezia-vpn/amneziawg-go/v3 v3.1.20261221
+
+require (
+	github.com/google/btree v1.1.3 // indirect
+	golang.org/x/crypto v0.42.0 // indirect
+	golang.org/x/net v0.44.0 // indirect
+	golang.org/x/sys v0.36.0 // indirect
+	golang.org/x/time v0.9.0 // indirect
+	golang.zx2c4.com/wintun v0.0.0-20230126152724-0fa3db229ce2 // indirect
+	golang.zx2c4.com/wireguard v0.0.0-20261024220952-b3bc704ef0ee
+	gvisor.dev/gvisor v0.0.0-20250503011706-39ed1f5ac29c // indirect
+)
+
+// Use the network stack shipped with DomSet. Only the hub uses upstream wireguard-go.
+replace gvisor.dev/gvisor => gvisor.dev/gvisor v0.0.0-20231202080848-1f7806d17489

@@ -1,0 +1,10 @@
+-target:winexe
+-platform:x64
+-win32icon:Windows/DomSet.ico
+-win32manifest:Windows/DomSet.manifest
+-resource:Windows/DomSet.ico,DomSet.ico
+-resource:Transport/Land.txt,Land.txt
+-langversion:latest
+-optimize+
+-deterministic
+-codepage:65001
